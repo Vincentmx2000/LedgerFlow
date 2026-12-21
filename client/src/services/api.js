@@ -34,11 +34,50 @@ class ApiService {
     }
   }
 
+  getRefreshToken() {
+    return localStorage.getItem('ledgerflow_refresh_token');
+  }
+
+  setRefreshToken(refreshToken) {
+    if (refreshToken) {
+      localStorage.setItem('ledgerflow_refresh_token', refreshToken);
+    } else {
+      localStorage.removeItem('ledgerflow_refresh_token');
+    }
+  }
+
   getBaseUrl() {
     return BASE_URL;
   }
 
-  async request(endpoint, options = {}) {
+  async refreshAccessToken() {
+    const refresh = this.getRefreshToken();
+    if (!refresh) return null;
+
+    const response = await fetch(`${BASE_URL}/auth/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh }),
+    });
+
+    if (!response.ok) {
+      this.setToken(null);
+      this.setRefreshToken(null);
+      return null;
+    }
+
+    const data = await response.json().catch(() => ({}));
+    const newAccess = data.access || data.token;
+    if (newAccess) {
+      this.setToken(newAccess);
+    }
+    if (data.refresh) {
+      this.setRefreshToken(data.refresh);
+    }
+    return newAccess || null;
+  }
+
+  async request(endpoint, options = {}, _retried = false) {
     const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
     const url = `${BASE_URL}${cleanEndpoint}`;
     const token = this.getToken();
@@ -57,6 +96,19 @@ class ApiService {
         ...options,
         headers,
       });
+
+      // Attempt one transparent JWT refresh on 401 for protected endpoints
+      const isAuthEndpoint =
+        cleanEndpoint.startsWith('/auth/login') ||
+        cleanEndpoint.startsWith('/auth/register') ||
+        cleanEndpoint.startsWith('/auth/refresh');
+
+      if (response.status === 401 && !_retried && !isAuthEndpoint && this.getRefreshToken()) {
+        const refreshed = await this.refreshAccessToken();
+        if (refreshed) {
+          return this.request(endpoint, options, true);
+        }
+      }
 
       const data = await response.json().catch(() => ({}));
 
@@ -99,6 +151,27 @@ class ApiService {
     return this.request('/auth/profile', {
       method: 'PUT',
       body: JSON.stringify(profileData),
+    });
+  }
+
+  async logout() {
+    const refresh = this.getRefreshToken();
+    try {
+      await this.request('/auth/logout', {
+        method: 'POST',
+        body: JSON.stringify(refresh ? { refresh } : {}),
+      });
+    } catch {
+      // Ignore logout network/token errors so client state always clears cleanly
+    } finally {
+      this.setToken(null);
+      this.setRefreshToken(null);
+    }
+  }
+
+  async getDashboard() {
+    return this.request('/dashboard', {
+      method: 'GET',
     });
   }
 

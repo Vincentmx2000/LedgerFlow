@@ -45,9 +45,13 @@ export const AuthProvider = ({ children }) => {
     setError(null);
     try {
       const data = await api.login({ email, password });
-      if (data.token) {
-        api.setToken(data.token);
-        setToken(data.token);
+      const accessToken = data.access || data.token;
+      if (accessToken) {
+        api.setToken(accessToken);
+        if (data.refresh) {
+          api.setRefreshToken(data.refresh);
+        }
+        setToken(accessToken);
         setUser(data.user);
         return { success: true, user: data.user };
       }
@@ -63,9 +67,13 @@ export const AuthProvider = ({ children }) => {
     setError(null);
     try {
       const data = await api.register(userData);
-      if (data.token) {
-        api.setToken(data.token);
-        setToken(data.token);
+      const accessToken = data.access || data.token;
+      if (accessToken) {
+        api.setToken(accessToken);
+        if (data.refresh) {
+          api.setRefreshToken(data.refresh);
+        }
+        setToken(accessToken);
         setUser(data.user);
         return { success: true, user: data.user };
       }
@@ -78,7 +86,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   const logout = () => {
-    api.setToken(null);
+    api.logout();
     setToken(null);
     setUser(null);
     setError(null);

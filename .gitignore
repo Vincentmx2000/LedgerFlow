@@ -22,3 +22,14 @@ yarn-error.log*
 Thumbs.db
 .vscode/
 .idea/
+
+# Python / Django
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+db.sqlite3
+db.sqlite3-journal
+staticfiles/
+migration_report*.json
