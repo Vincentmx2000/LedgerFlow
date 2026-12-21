@@ -35,8 +35,6 @@ Manage transactions, contacts, shared expenses, savings goals, and upcoming paym
 
 Inspired by business management platforms such as Zoho Books and Vyapar, LedgerFlow focuses on making financial activities easier to organize, manage, and track through a clean interface.
 
-> **Backend Migration Status:** The backend has been migrated from Node.js/Express/MongoDB (`server/`) to **Python, Django REST Framework, and MySQL 8 (InnoDB)** (`backend/`). The original Express backend remains untouched in `server/` as a rollback option.
-
 **Live application:** [ledger-flow-six.vercel.app](https://ledger-flow-six.vercel.app/)
 
 ## ✨ Features
@@ -110,7 +108,7 @@ Explore the LedgerFlow interface below.
 - React Router
 - Lucide icons
 
-### Backend (New — `backend/`)
+### Backend 
 
 - Python 3.13
 - Django 5.2 & Django REST Framework
@@ -118,7 +116,7 @@ Explore the LedgerFlow interface below.
 - `django-cors-headers` & `django-environ`
 - Gunicorn & WhiteNoise (production WSGI & static files)
 
-### Database (New)
+### Database
 
 - **MySQL 8 (InnoDB)** via `mysqlclient` (`django.db.backends.mysql`)
 - `utf8mb4` charset and strict transactional SQL mode (`STRICT_TRANS_TABLES`)
