@@ -1,0 +1,9 @@
+{
+    "$schema": "https://schema.railpack.com",
+    "buildAptPackages": [
+        "...",
+        "default-libmysqlclient-dev",
+        "pkg-config",
+        "build-essential"
+    ]
+}
