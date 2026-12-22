@@ -20,7 +20,7 @@ def api_not_found(request, exception=None):
 
 urlpatterns = [
     path("admin/", admin.site.urls),
-    # Health checks (exact parity with Express server.js)
+    # Health checks
     re_path(r"^$", HealthCheckView.as_view(), name="root-health"),
     re_path(r"^health/?$", HealthCheckView.as_view(), name="health"),
     re_path(r"^api/health/?$", HealthCheckView.as_view(), name="api-health"),

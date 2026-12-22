@@ -1,12 +1,15 @@
 """Views for People directory and Custom Role management."""
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import ProtectedError, Q
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.common.models import parse_uuid_or_none
+from apps.common.pagination import build_list_response
+from apps.transactions.models import Transaction
+from apps.transactions.serializers import TransactionSerializer
 from .models import DEFAULT_ROLES, Person, Role
 from .serializers import (
     PersonSerializer,
@@ -44,15 +47,7 @@ class PersonListCreateView(APIView):
             )
 
         qs = qs.order_by("-created_at")
-        data = PersonSerializer(qs, many=True).data
-        return Response(
-            {
-                "success": True,
-                "count": len(data),
-                "data": data,
-            },
-            status=status.HTTP_200_OK,
-        )
+        return build_list_response(request, qs, PersonSerializer)
 
     def post(self, request):
         cleaned, errors = validate_person_payload(request.data, partial=False)
@@ -135,11 +130,44 @@ class PersonDetailView(APIView):
                 {"success": False, "message": "Person not found"},
                 status=status.HTTP_404_NOT_FOUND,
             )
-        person.delete()
+        try:
+            person.delete()
+        except ProtectedError:
+            return Response(
+                {
+                    "success": False,
+                    "message": (
+                        "Cannot delete this contact because they are part of one or more "
+                        "split collections. Remove those split collections first."
+                    ),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         return Response(
             {"success": True, "message": "Person removed successfully"},
             status=status.HTTP_200_OK,
         )
+
+
+class PersonTransactionsView(APIView):
+    """Return all transactions associated with a specific contact owned by the user."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk):
+        uid = parse_uuid_or_none(pk)
+        person = Person.objects.filter(id=uid, user=request.user).first() if uid else None
+        if not person:
+            return Response(
+                {"success": False, "message": "Person not found"},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        qs = (
+            Transaction.objects.filter(user=request.user, party=person)
+            .select_related("party")
+            .order_by("-date", "-created_at")
+        )
+        return build_list_response(request, qs, TransactionSerializer)
 
 
 class RoleListCreateView(APIView):

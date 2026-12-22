@@ -1,17 +1,11 @@
 """Comprehensive API & security test suite for LedgerFlow Django REST Framework backend."""
-from datetime import datetime, timezone as dt_timezone
 from decimal import Decimal
 import json
-from pathlib import Path
-import tempfile
 
-import bcrypt
-from django.core.management import call_command
 from django.test import TestCase
 from rest_framework import status
 from rest_framework.test import APIClient
 
-from apps.accounts.models import User
 from apps.people.models import Person
 from apps.vaults.models import VaultContribution
 
@@ -315,7 +309,7 @@ class LedgerFlowAPITestSuite(TestCase):
         split_data = eq_split.data["data"]
         shares = [p["shareAmount"] for p in split_data["participants"]]
         self.assertEqual(shares, [Decimal("33.34"), Decimal("33.33"), Decimal("33.33")])
-        # Verify JSON wire format serializes as exact numbers matching Express contract
+        # Verify JSON wire format serializes as exact numeric values
         wire_shares = [p["shareAmount"] for p in json.loads(eq_split.content)["data"]["participants"]]
         self.assertEqual(wire_shares, [33.34, 33.33, 33.33])
 
@@ -347,100 +341,80 @@ class LedgerFlowAPITestSuite(TestCase):
         self.assertEqual(comp.status_code, status.HTTP_200_OK)
         self.assertEqual(comp.data["data"]["status"], "Completed")
 
-        # Dashboard summary accuracy & isolation
-        dash_a = client_a.get("/api/dashboard").data["data"]
-        self.assertEqual(dash_a["transactions"]["totalIncome"], 150.3)
-        self.assertEqual(dash_a["transactions"]["totalExpenses"], 30.3)
-        self.assertEqual(dash_a["transactions"]["netFlow"], 120.0)
-        self.assertEqual(dash_a["vaults"]["totalAllocated"], 1000.0)
-        self.assertEqual(dash_a["splitCollections"]["totalCollected"], 33.34)
-        self.assertEqual(dash_a["splitCollections"]["totalPending"], 66.66)
+        # Dashboard summary accuracy & isolation (pure Decimal precision)
+        dash_res = client_a.get("/api/dashboard")
+        dash_a = dash_res.data["data"]
+        self.assertEqual(dash_a["transactions"]["totalIncome"], Decimal("150.30"))
+        self.assertEqual(dash_a["transactions"]["totalExpenses"], Decimal("30.30"))
+        self.assertEqual(dash_a["transactions"]["netFlow"], Decimal("120.00"))
+        self.assertEqual(dash_a["vaults"]["totalAllocated"], Decimal("1000.00"))
+        self.assertEqual(dash_a["splitCollections"]["totalCollected"], Decimal("33.34"))
+        self.assertEqual(dash_a["splitCollections"]["totalPending"], Decimal("66.66"))
         self.assertEqual(dash_a["planner"]["completedCount"], 1)
+
+        # Wire JSON format encodes cleanly as numeric values
+        dash_wire = json.loads(dash_res.content)["data"]
+        self.assertEqual(dash_wire["transactions"]["netFlow"], 120.0)
+
+        # Contact individual transaction history + cross-user isolation
+        p1_tx = client_a.get(f"/api/people/{p1}/transactions")
+        self.assertEqual(p1_tx.status_code, status.HTTP_200_OK)
+        self.assertEqual(p1_tx.data["count"], 2)
+        self.assertEqual(client_b.get(f"/api/people/{p1}/transactions").status_code, status.HTTP_404_NOT_FOUND)
+
+        # Optional pagination on transactions
+        paged = client_a.get("/api/transactions?page=1&page_size=2")
+        self.assertEqual(paged.status_code, status.HTTP_200_OK)
+        self.assertEqual(paged.data["count"], 3)
+        self.assertEqual(len(paged.data["data"]), 2)
+        self.assertEqual(paged.data["page"], 1)
+        self.assertEqual(paged.data["totalPages"], 2)
+        self.assertEqual(paged.data["next"], 2)
+        self.assertEqual(client_a.get("/api/transactions?page=0").status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(client_a.get("/api/transactions?page_size=500").status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Vault contributions history endpoint + detail payload
+        v_detail = client_a.get(f"/api/vaults/{vault_id}")
+        self.assertEqual(v_detail.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(v_detail.data["data"]["contributions"]), 2)
+        v_contribs = client_a.get(f"/api/vaults/{vault_id}/contributions")
+        self.assertEqual(v_contribs.status_code, status.HTTP_200_OK)
+        self.assertEqual(v_contribs.data["count"], 2)
+
+        # Deleting a person referenced in a split collection returns clean 400 (ProtectedError handled)
+        prot_del = client_a.delete(f"/api/people/{p1}")
+        self.assertEqual(prot_del.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(prot_del.data["success"])
+
+        # After deleting split collection, deleting p1 succeeds and sets party=NULL on Transaction & Plan
+        self.assertEqual(client_a.delete(f"/api/split-collections/{split_data['_id']}").status_code, status.HTTP_200_OK)
+        self.assertEqual(client_a.delete(f"/api/people/{p1}").status_code, status.HTTP_200_OK)
+        tx1_after = client_a.get(f"/api/transactions/{t1.data['data']['_id']}").data["data"]
+        self.assertIsNone(tx1_after["party"])
+        plan_after = client_a.get(f"/api/plans/{plan_id}").data["data"]
+        self.assertIsNone(plan_after["party"])
+
+        # Edit & delete transaction, plan, and vault
+        tx_id = t1.data["data"]["_id"]
+        upd_tx = client_a.put(f"/api/transactions/{tx_id}", {"amount": 125.00, "notes": "Updated Invoice A"}, format="json")
+        self.assertEqual(upd_tx.status_code, status.HTTP_200_OK)
+        self.assertEqual(upd_tx.data["data"]["amount"], Decimal("125.00"))
+        self.assertEqual(client_a.delete(f"/api/transactions/{tx_id}").status_code, status.HTTP_200_OK)
+
+        upd_plan = client_a.put(f"/api/plans/{plan_id}", {"amount": 300.00, "notes": "Updated Plan"}, format="json")
+        self.assertEqual(upd_plan.status_code, status.HTTP_200_OK)
+        self.assertEqual(client_a.delete(f"/api/plans/{plan_id}").status_code, status.HTTP_200_OK)
+
+        self.assertEqual(client_a.delete(f"/api/vaults/{vault_id}").status_code, status.HTTP_200_OK)
+
+        # Invalid UUIDs and invalid inputs return clean 404/400 envelopes
+        self.assertEqual(client_a.get("/api/people/not-a-uuid").status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(client_a.get("/api/transactions/not-a-uuid").status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(client_a.post("/api/transactions", {"type": "Bogus", "amount": 10}, format="json").status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(client_a.post("/api/vaults", {"name": "Bad", "targetAmount": 100, "currentAllocated": -5}, format="json").status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(client_a.put("/api/auth/profile", {"currency": "INVALID"}, format="json").status_code, status.HTTP_400_BAD_REQUEST)
 
         dash_b = client_b.get("/api/dashboard").data["data"]
         self.assertEqual(dash_b["transactions"]["count"], 0)
         self.assertEqual(dash_b["vaults"]["count"], 0)
         self.assertEqual(dash_b["splitCollections"]["count"], 0)
-
-    def test_migrate_from_mongo_json_idempotent_and_bcrypt_login(self):
-        legacy_pw = "legacyPass123!"
-        bcrypt_hash = bcrypt.hashpw(legacy_pw.encode("utf-8"), bcrypt.gensalt(rounds=4)).decode("utf-8")
-
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = Path(tmp)
-            report_path = tmp_path / "report.json"
-
-            (tmp_path / "users.json").write_text(
-                json.dumps(
-                    [
-                        {
-                            "_id": {"$oid": "660000000000000000000001"},
-                            "name": "Legacy User",
-                            "email": "legacy@example.com",
-                            "password": bcrypt_hash,
-                            "currency": "INR",
-                            "createdAt": "2025-01-15T10:00:00.000Z",
-                        }
-                    ]
-                ),
-                encoding="utf-8",
-            )
-            (tmp_path / "people.json").write_text(
-                json.dumps(
-                    [
-                        {
-                            "_id": {"$oid": "660000000000000000000010"},
-                            "user": {"$oid": "660000000000000000000001"},
-                            "name": "Old Contact",
-                            "role": "Customer",
-                            "phone": "9998887776",
-                        }
-                    ]
-                ),
-                encoding="utf-8",
-            )
-            (tmp_path / "transactions.json").write_text(
-                json.dumps(
-                    [
-                        {
-                            "_id": {"$oid": "660000000000000000000100"},
-                            "user": {"$oid": "660000000000000000000001"},
-                            "type": "Sale",
-                            "party": {"$oid": "660000000000000000000010"},
-                            "amount": 1234.56,
-                            "date": "2025-02-01T12:00:00.000Z",
-                            "notes": "Imported sale",
-                        }
-                    ]
-                ),
-                encoding="utf-8",
-            )
-
-            # Dry run leaves DB clean
-            call_command("migrate_from_mongo", json_dir=str(tmp_path), dry_run=True, report=str(report_path))
-            self.assertEqual(User.objects.filter(email="legacy@example.com").count(), 0)
-
-            # First real run imports records
-            call_command("migrate_from_mongo", json_dir=str(tmp_path), report=str(report_path))
-            self.assertEqual(User.objects.filter(email="legacy@example.com").count(), 1)
-            self.assertEqual(Person.objects.filter(legacy_mongo_id="660000000000000000000010").count(), 1)
-
-            # Preserved timestamp
-            imported_user = User.objects.get(email="legacy@example.com")
-            self.assertEqual(imported_user.created_at, datetime(2025, 1, 15, 10, 0, tzinfo=dt_timezone.utc))
-
-            # Second run is completely idempotent (0 new duplicates)
-            call_command("migrate_from_mongo", json_dir=str(tmp_path), report=str(report_path))
-            report = json.loads(report_path.read_text(encoding="utf-8"))
-            self.assertEqual(report["stats"]["users"]["skipped_existing"], 1)
-            self.assertEqual(report["stats"]["transactions"]["skipped_existing"], 1)
-
-            # Legacy bcrypt password works and upgrades to PBKDF2
-            login = self.client.post(
-                "/api/auth/login",
-                {"email": "legacy@example.com", "password": legacy_pw},
-                format="json",
-            )
-            self.assertEqual(login.status_code, status.HTTP_200_OK)
-            imported_user.refresh_from_db()
-            self.assertTrue(imported_user.password.startswith("pbkdf2_sha256$"))

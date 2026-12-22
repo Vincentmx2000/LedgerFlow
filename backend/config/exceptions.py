@@ -1,5 +1,5 @@
 """
-Custom DRF exception handler returning Express-compatible JSON envelopes:
+Custom DRF exception handler returning consistent LedgerFlow JSON envelopes:
 { "success": false, "message": "...", "errors": ... }
 """
 from django.core.exceptions import ValidationError as DjangoValidationError

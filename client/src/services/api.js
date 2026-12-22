@@ -5,7 +5,7 @@
 
 /**
  * Determine API base URL:
- * - In production (e.g. Vercel), import.meta.env.VITE_API_URL is used (e.g. 'https://ledgerflow-jw1r.onrender.com').
+ * - In production (e.g. Vercel), import.meta.env.VITE_API_URL is used (e.g. Railway Django backend URL).
  *   Normalizes trailing slashes and ensures the '/api' prefix is included appropriately.
  * - In local development (when VITE_API_URL is unset), falls back to '/api'
  *   to utilize the local Vite dev proxy (target: http://localhost:5000).
@@ -207,6 +207,16 @@ class ApiService {
 
   async getPerson(id) {
     return this.request(`/people/${id}`, {
+      method: 'GET',
+    });
+  }
+
+  async getPersonTransactions(id, params = {}) {
+    const query = new URLSearchParams();
+    if (params.page) query.append('page', params.page);
+    if (params.pageSize) query.append('page_size', params.pageSize);
+    const qs = query.toString();
+    return this.request(qs ? `/people/${id}/transactions?${qs}` : `/people/${id}/transactions`, {
       method: 'GET',
     });
   }

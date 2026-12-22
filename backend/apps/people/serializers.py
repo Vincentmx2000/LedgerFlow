@@ -1,4 +1,4 @@
-"""Serializers for People and Roles preserving exact Express JSON contracts."""
+"""Serializers for People and Roles API endpoints."""
 import re
 from rest_framework import serializers
 from .models import DEFAULT_ROLES, VALID_GROUP_NAMES, Person, Role
@@ -68,7 +68,7 @@ class PersonSerializer(serializers.ModelSerializer):
 
 
 def validate_person_payload(data, partial=False):
-    """Validate and normalize person create/update payload accepting Express aliases (`type`, `mobile`)."""
+    """Validate and normalize person create/update payload supporting aliases (`type`, `mobile`)."""
     errors = {}
     cleaned = {}
 

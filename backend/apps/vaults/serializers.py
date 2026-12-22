@@ -1,4 +1,4 @@
-"""Serializers for Vault and VaultContribution preserving Express contracts."""
+"""Serializers for Vault and VaultContribution API endpoints."""
 from rest_framework import serializers
 from .models import Vault, VaultContribution
 

@@ -16,6 +16,10 @@ from apps.vaults.models import Vault
 ZERO = Decimal("0.00")
 
 
+def _money(val):
+    return (val if val is not None else ZERO).quantize(ZERO)
+
+
 def build_dashboard_summary(user):
     # Transactions aggregation using exact Decimal sums
     tx_qs = Transaction.objects.filter(user=user)
@@ -53,9 +57,9 @@ def build_dashboard_summary(user):
     total_allocated = vault_agg["total_allocated"] or ZERO
     total_target = vault_agg["total_target"] or ZERO
     vault_progress = (
-        float(min(Decimal("100.00"), (total_allocated / total_target * Decimal("100")).quantize(Decimal("0.01"))))
+        min(Decimal("100.00"), (total_allocated / total_target * Decimal("100")).quantize(ZERO))
         if total_target > ZERO
-        else 0.0
+        else ZERO
     )
     vault_status_counts = {
         row["status"]: row["count"]
@@ -78,12 +82,12 @@ def build_dashboard_summary(user):
         "currency": user.currency,
         "transactions": {
             "count": total_tx_count,
-            "totalIncome": float(total_income),
-            "totalExpenses": float(total_expenses),
-            "netFlow": float(net_balance),
-            "totalVolume": float(total_income + total_expenses),
+            "totalIncome": _money(total_income),
+            "totalExpenses": _money(total_expenses),
+            "netFlow": _money(net_balance),
+            "totalVolume": _money(total_income + total_expenses),
             "breakdown": {
-                k: {"total": float(v["total"]), "count": v["count"]}
+                k: {"total": _money(v["total"]), "count": v["count"]}
                 for k, v in by_type.items()
             },
             "recent": recent_transactions,
@@ -93,24 +97,24 @@ def build_dashboard_summary(user):
         },
         "vaults": {
             "count": vault_agg["count"] or 0,
-            "totalAllocated": float(total_allocated),
-            "totalTarget": float(total_target),
-            "accomplishmentPercent": vault_progress,
+            "totalAllocated": _money(total_allocated),
+            "totalTarget": _money(total_target),
+            "accomplishmentPercent": _money(vault_progress),
             "inProgressCount": vault_status_counts.get("In Progress", 0),
             "targetMetCount": vault_status_counts.get("Target Met", 0),
             "claimedCount": vault_status_counts.get("Claimed", 0),
         },
         "splitCollections": {
             "count": split_qs.count(),
-            "totalAmount": float(total_split_amount),
-            "totalCollected": float(split_paid),
-            "totalPending": float(split_pending),
+            "totalAmount": _money(total_split_amount),
+            "totalCollected": _money(split_paid),
+            "totalPending": _money(split_pending),
         },
         "planner": {
             "upcomingCount": upcoming_qs.count(),
-            "upcomingTotal": float(upcoming_qs.aggregate(total=Sum("amount"))["total"] or ZERO),
+            "upcomingTotal": _money(upcoming_qs.aggregate(total=Sum("amount"))["total"]),
             "completedCount": completed_qs.count(),
-            "completedTotal": float(completed_qs.aggregate(total=Sum("amount"))["total"] or ZERO),
+            "completedTotal": _money(completed_qs.aggregate(total=Sum("amount"))["total"]),
         },
     }
 

@@ -7,6 +7,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.common.models import parse_uuid_or_none
+from apps.common.pagination import build_list_response
 from .models import SplitCollection, SplitParticipant
 from .serializers import SplitCollectionSerializer, validate_split_collection_payload
 
@@ -25,15 +26,7 @@ class SplitCollectionListCreateView(APIView):
 
     def get(self, request):
         qs = _base_queryset(request.user).order_by("-date", "-created_at")
-        data = SplitCollectionSerializer(qs, many=True).data
-        return Response(
-            {
-                "success": True,
-                "count": len(data),
-                "data": data,
-            },
-            status=status.HTTP_200_OK,
-        )
+        return build_list_response(request, qs, SplitCollectionSerializer)
 
     def post(self, request):
         cleaned, error = validate_split_collection_payload(request.data, request.user)
@@ -132,7 +125,7 @@ class SplitParticipantStatusView(APIView):
                     status=status.HTTP_404_NOT_FOUND,
                 )
 
-            # Match either participant ID or person ID (parity with Express controller)
+            # Match either participant ID or person ID
             participant = (
                 SplitParticipant.objects.select_for_update()
                 .filter(collection=collection)

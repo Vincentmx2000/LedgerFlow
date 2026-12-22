@@ -6,6 +6,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.common.models import parse_uuid_or_none
+from apps.common.pagination import build_list_response
 from apps.common.parsers import parse_iso_datetime
 from .models import Transaction
 from .serializers import TransactionSerializer, validate_transaction_payload
@@ -55,15 +56,7 @@ class TransactionListCreateView(APIView):
             )
 
         qs = qs.order_by("-date", "-created_at")
-        data = TransactionSerializer(qs, many=True).data
-        return Response(
-            {
-                "success": True,
-                "count": len(data),
-                "data": data,
-            },
-            status=status.HTTP_200_OK,
-        )
+        return build_list_response(request, qs, TransactionSerializer)
 
     def post(self, request):
         cleaned, errors = validate_transaction_payload(request.data, request.user, partial=False)

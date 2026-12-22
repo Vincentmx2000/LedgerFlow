@@ -4,7 +4,7 @@ from .models import User
 
 
 class UserSerializer(serializers.ModelSerializer):
-    """Express-compatible user representation."""
+    """Standard user JSON representation."""
 
     _id = serializers.CharField(source="id", read_only=True)
     createdAt = serializers.DateTimeField(source="created_at", read_only=True)

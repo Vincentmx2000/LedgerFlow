@@ -35,7 +35,11 @@ if not SECRET_KEY:
         "DJANGO_SECRET_KEY must be set when DJANGO_DEBUG is False."
     )
 
-ALLOWED_HOSTS = env("DJANGO_ALLOWED_HOSTS")
+ALLOWED_HOSTS = list(env("DJANGO_ALLOWED_HOSTS"))
+for railway_host_key in ("RAILWAY_PUBLIC_DOMAIN", "RAILWAY_PRIVATE_DOMAIN"):
+    railway_host = env(railway_host_key, default="").strip()
+    if railway_host and railway_host not in ALLOWED_HOSTS:
+        ALLOWED_HOSTS.append(railway_host)
 
 # Application definition
 INSTALLED_APPS = [
@@ -106,7 +110,12 @@ ssl_ca = env("DB_SSL_CA", default="").strip()
 if ssl_ca:
     MYSQL_OPTIONS["ssl"] = {"ca": ssl_ca}
 
-# Database: MySQL 8 (InnoDB) by default; explicit opt-in SQLite fallback for local testing only
+# Database: MySQL 8 (InnoDB) by default.
+# Supports (in priority order):
+#   1. USE_SQLITE_FALLBACK=True (explicit local dev/testing only)
+#   2. DATABASE_URL or Railway's MYSQL_URL
+#   3. DB_* vars or Railway's MYSQL* vars (MYSQLDATABASE, MYSQLUSER, MYSQLPASSWORD, MYSQLHOST, MYSQLPORT)
+db_url = env("DATABASE_URL", default="").strip() or env("MYSQL_URL", default="").strip()
 if env("USE_SQLITE_FALLBACK"):
     DATABASES = {
         "default": {
@@ -114,8 +123,8 @@ if env("USE_SQLITE_FALLBACK"):
             "NAME": BASE_DIR / "db.sqlite3",
         }
     }
-elif env("DATABASE_URL", default=""):
-    db_cfg = env.db("DATABASE_URL")
+elif db_url:
+    db_cfg = env.db_url_config(db_url)
     if db_cfg.get("ENGINE") == "django.db.backends.mysql":
         db_cfg.setdefault("OPTIONS", {})
         db_cfg["OPTIONS"] = {**MYSQL_OPTIONS, **db_cfg["OPTIONS"]}
@@ -126,11 +135,11 @@ else:
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.mysql",
-            "NAME": env("DB_NAME", default="ledgerflow"),
-            "USER": env("DB_USER", default="root"),
-            "PASSWORD": env("DB_PASSWORD", default=""),
-            "HOST": env("DB_HOST", default="127.0.0.1"),
-            "PORT": env("DB_PORT", default="3306"),
+            "NAME": env("DB_NAME", default="") or env("MYSQLDATABASE", default="ledgerflow"),
+            "USER": env("DB_USER", default="") or env("MYSQLUSER", default="root"),
+            "PASSWORD": env("DB_PASSWORD", default="") or env("MYSQLPASSWORD", default=""),
+            "HOST": env("DB_HOST", default="") or env("MYSQLHOST", default="127.0.0.1"),
+            "PORT": env("DB_PORT", default="") or env("MYSQLPORT", default="3306"),
             "CONN_MAX_AGE": 60,
             "OPTIONS": MYSQL_OPTIONS,
         }
@@ -139,13 +148,11 @@ else:
 # Custom User Model
 AUTH_USER_MODEL = "accounts.User"
 
-# Password Hashers (supports seamless verification of migrated MongoDB bcrypt hashes)
+# Password Hashers
 PASSWORD_HASHERS = [
     "django.contrib.auth.hashers.PBKDF2PasswordHasher",
     "django.contrib.auth.hashers.PBKDF2SHA1PasswordHasher",
     "django.contrib.auth.hashers.Argon2PasswordHasher",
-    "django.contrib.auth.hashers.BCryptSHA256PasswordHasher",
-    "config.hashers.MongoBCryptPasswordHasher",
 ]
 
 AUTH_PASSWORD_VALIDATORS = [
@@ -207,7 +214,7 @@ SIMPLE_JWT = {
     "USER_ID_CLAIM": "id",
 }
 
-# CORS Configuration (matching existing Express backend origins)
+# CORS Configuration
 CORS_ALLOWED_ORIGINS = [
     "https://ledger-flow-six.vercel.app",
     "http://localhost:5173",
@@ -258,11 +265,21 @@ CORS_ALLOW_METHODS = [
 
 # Production Security Headers
 SECURE_SSL_REDIRECT = env("SECURE_SSL_REDIRECT")
+# Never redirect Railway/load-balancer internal HTTP health probes
+SECURE_REDIRECT_EXEMPT = [r"^api/health/?$", r"^health/?$", r"^$"]
 SESSION_COOKIE_SECURE = env("SESSION_COOKIE_SECURE")
 CSRF_COOKIE_SECURE = env("CSRF_COOKIE_SECURE")
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = "DENY"
 SECURE_REFERRER_POLICY = "same-origin"
+CSRF_TRUSTED_ORIGINS = [
+    origin for origin in CORS_ALLOWED_ORIGINS if origin.startswith(("http://", "https://"))
+]
+_railway_pub = env("RAILWAY_PUBLIC_DOMAIN", default="").strip()
+if _railway_pub:
+    _railway_origin = f"https://{_railway_pub}"
+    if _railway_origin not in CSRF_TRUSTED_ORIGINS:
+        CSRF_TRUSTED_ORIGINS.append(_railway_origin)
 if not DEBUG:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 

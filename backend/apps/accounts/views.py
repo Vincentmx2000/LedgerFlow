@@ -20,7 +20,7 @@ def _issue_tokens(user):
     refresh = RefreshToken.for_user(user)
     access = str(refresh.access_token)
     return {
-        "token": access,  # Legacy Express field consumed by React AuthContext
+        "token": access,  # Primary access token alias consumed by React AuthContext
         "access": access,
         "refresh": str(refresh),
     }

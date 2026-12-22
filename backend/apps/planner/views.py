@@ -6,6 +6,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.common.models import parse_uuid_or_none
+from apps.common.pagination import build_list_response
 from .models import PaymentPlan, VALID_PLAN_STATUSES
 from .serializers import PaymentPlanSerializer, validate_plan_payload
 
@@ -34,15 +35,7 @@ class PlanListCreateView(APIView):
             )
 
         qs = qs.order_by("scheduled_date", "-created_at")
-        data = PaymentPlanSerializer(qs, many=True).data
-        return Response(
-            {
-                "success": True,
-                "count": len(data),
-                "data": data,
-            },
-            status=status.HTTP_200_OK,
-        )
+        return build_list_response(request, qs, PaymentPlanSerializer)
 
     def post(self, request):
         cleaned, errors = validate_plan_payload(request.data, request.user, partial=False)

@@ -8,6 +8,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.common.models import parse_uuid_or_none
+from apps.common.pagination import build_list_response
 from apps.common.parsers import parse_decimal
 from .models import Vault, VaultContribution
 from .serializers import VaultContributionSerializer, VaultSerializer
@@ -34,15 +35,7 @@ class VaultListCreateView(APIView):
             qs = qs.filter(Q(name__icontains=search) | Q(description__icontains=search))
 
         qs = qs.order_by("-created_at")
-        data = VaultSerializer(qs, many=True).data
-        return Response(
-            {
-                "success": True,
-                "count": len(data),
-                "data": data,
-            },
-            status=status.HTTP_200_OK,
-        )
+        return build_list_response(request, qs, VaultSerializer)
 
     def post(self, request):
         raw_name = (request.data.get("name") or "").strip()

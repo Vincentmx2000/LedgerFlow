@@ -19,11 +19,11 @@ Manage transactions, contacts, shared expenses, savings goals, and upcoming paym
 ![MySQL](https://img.shields.io/badge/MySQL-8_InnoDB-4479A1?style=flat&logo=mysql&logoColor=white)
 ![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-Styling-06B6D4?style=flat&logo=tailwindcss&logoColor=white)
 ![Vercel](https://img.shields.io/badge/Frontend-Vercel-000000?style=flat&logo=vercel&logoColor=white)
-![Render](https://img.shields.io/badge/Backend-Render-46E3B7?style=flat&logo=render&logoColor=black)
+![Railway](https://img.shields.io/badge/Backend-Railway-0B0D0E?style=flat&logo=railway&logoColor=white)
 
 <br>
 
-[Features](#-features) · [Screenshots](#-screenshots) · [Tech Stack](#-tech-stack) · [Getting Started](#-getting-started) · [API Overview](#-api-overview) · [Migration & Rollback](#-data-migration--rollback)
+[Features](#-features) · [Screenshots](#-screenshots) · [Tech Stack](#-tech-stack) · [Getting Started](#-getting-started) · [API Overview](#-api-overview) · [Deployment](#-deployment-vercel--railway--railway-mysql)
 
 </div>
 
@@ -41,7 +41,7 @@ Inspired by business management platforms such as Zoho Books and Vyapar, LedgerF
 
 | Module | Description |
 |---|---|
-| **People Management** | Manage customers, suppliers, staff, vendors, and consultants with search, filters, and custom roles. |
+| **People Management** | Manage customers, suppliers, staff, vendors, and consultants with search, filters, custom roles, and individual transaction history. |
 | **Transactions** | Record financial transactions, payments, receipts, purchases, and expenses with inflow and outflow tracking. |
 | **Vault** | Create savings wallets, set financial targets, add funds with an atomic contribution log, and track progress toward goals. |
 | **Split & Collect** | Divide expenses among multiple people, split amounts equally with exact `Decimal` math, validate totals, and track payment status. |
@@ -108,7 +108,7 @@ Explore the LedgerFlow interface below.
 - React Router
 - Lucide icons
 
-### Backend 
+### Backend
 
 - Python 3.13
 - Django 5.2 & Django REST Framework
@@ -123,19 +123,15 @@ Explore the LedgerFlow interface below.
 - `DecimalField(max_digits=14, decimal_places=2)` for all monetary values
 - Foreign keys, `CheckConstraint`s, `UniqueConstraint`s, and composite indexes
 
-### Legacy Backend (Preserved for Rollback — `server/`)
-
-- Node.js, Express 4, MongoDB / Mongoose 8
-
 ## 📂 Project Structure
 
 ```text
 LedgerFlow/
-├── backend/              # New Django REST Framework + MySQL 8 backend
-│   ├── config/           # settings, urls, wsgi, asgi, exceptions, hashers, health
+├── backend/              # Django REST Framework + MySQL 8 backend
+│   ├── config/           # settings, urls, wsgi, asgi, exceptions, health
 │   ├── apps/
-│   │   ├── accounts/     # Custom User, JWT auth, migrate_from_mongo command
-│   │   ├── common/       # BaseLedgerModel, IsOwner permission, decimal/date parsers
+│   │   ├── accounts/     # Custom User & JWT authentication
+│   │   ├── common/       # BaseLedgerModel, IsOwner permission, pagination, parsers
 │   │   ├── people/       # Person & Role models and CRUD APIs
 │   │   ├── transactions/ # Transaction ledger & filtering
 │   │   ├── vaults/       # Savings Vaults & VaultContribution audit log
@@ -144,10 +140,13 @@ LedgerFlow/
 │   │   └── dashboard/    # Aggregated user-isolated financial summaries
 │   ├── manage.py
 │   ├── requirements.txt
+│   ├── gunicorn.conf.py
+│   ├── railway.json
+│   ├── nixpacks.toml
 │   ├── .env.example
 │   ├── Procfile
 │   └── build.sh
-├── client/               # Existing React 19 + Vite frontend
+├── client/               # React 19 + Vite frontend
 │   ├── public/
 │   ├── src/
 │   │   ├── components/
@@ -156,7 +155,7 @@ LedgerFlow/
 │   │   └── services/
 │   ├── index.html
 │   └── package.json
-├── server/               # Original Express + MongoDB backend (untouched rollback option)
+├── package.json          # Convenience frontend scripts
 └── README.md
 ```
 
@@ -166,7 +165,7 @@ LedgerFlow/
 
 - [Python 3.11+](https://www.python.org/)
 - [MySQL 8](https://dev.mysql.com/downloads/mysql/)
-- [Node.js](https://nodejs.org/)
+- [Node.js](https://nodejs.org/) (frontend build/dev tooling only)
 - [Git](https://git-scm.com/)
 
 ### 1. Clone the Repository
@@ -215,7 +214,7 @@ USE_SQLITE_FALLBACK=False
 CLIENT_URL=http://localhost:5173
 ```
 
-Run migrations and start the API on port `5000` (matches the existing Vite dev proxy):
+Run migrations and start the API on port `5000` (matches the Vite dev proxy):
 
 ```bash
 python manage.py migrate
@@ -238,23 +237,19 @@ Visit **http://localhost:5173**.
 
 ```bash
 cd backend
-# Against MySQL 8:
 python manage.py test apps.test_ledgerflow --verbosity=2
-
-# Or locally using SQLite in-memory fallback (PowerShell):
-$env:DJANGO_DEBUG="True"; $env:USE_SQLITE_FALLBACK="True"; python manage.py test apps.test_ledgerflow --verbosity=2
 ```
 
 ## 🔌 API Overview
 
-All routes preserve compatibility with the existing React frontend (both with and without trailing slashes).
+All routes work both with and without trailing slashes.
 
 | Module | Base Route | Key Endpoints |
 |---|---|---|
 | Authentication | `/api/auth` | `POST /register`, `POST /login`, `POST /refresh`, `POST /logout`, `GET /me`, `PUT/PATCH /profile` |
-| People | `/api/people` | `GET/POST /`, `GET/PUT/PATCH/DELETE /:id` (filters: `role`, `type`, `group`, `search`) |
+| People | `/api/people` | `GET/POST /`, `GET/PUT/PATCH/DELETE /:id`, `GET /:id/transactions` (filters: `role`, `type`, `group`, `search`, optional `page`/`page_size`) |
 | Roles | `/api/roles` | `GET/POST /`, `GET /details`, `PUT/PATCH/DELETE /:id` |
-| Transactions | `/api/transactions` | `GET/POST /`, `GET/PUT/PATCH/DELETE /:id` (filters: `type`, `category`, `party`, `uncategorized`, `startDate`, `endDate`, `search`) |
+| Transactions | `/api/transactions` | `GET/POST /`, `GET/PUT/PATCH/DELETE /:id` (filters: `type`, `category`, `party`, `uncategorized`, `startDate`, `endDate`, `search`, optional `page`/`page_size`) |
 | Vaults | `/api/vaults` | `GET/POST /`, `GET/PUT/PATCH/DELETE /:id`, `POST /:id/add-cash`, `PUT/PATCH /:id/claim`, `GET /:id/contributions` |
 | Split & Collect | `/api/split-collections` | `GET/POST /`, `GET/DELETE /:id`, `PUT/PATCH /:id/participants/:participantId/status` |
 | Planner | `/api/plans` | `GET/POST /`, `GET/PUT/PATCH/DELETE /:id`, `PUT/PATCH /:id/complete` |
@@ -263,56 +258,34 @@ All routes preserve compatibility with the existing React frontend (both with an
 
 Protected routes require `Authorization: Bearer <access_token>`.
 
-## 🔁 Data Migration & Rollback
-
-### Migrating Existing MongoDB Data (Read-Only & Idempotent)
-
-The management command `migrate_from_mongo` never modifies or drops MongoDB collections. Re-running it skips already-imported records using `legacy_mongo_id`.
-
-```bash
-# Dry-run from live MongoDB (validates & writes report without committing)
-python manage.py migrate_from_mongo --uri "mongodb://127.0.0.1:27017/ledgerflow" --dry-run --report migration_report.json
-
-# Commit import
-python manage.py migrate_from_mongo --uri "mongodb://127.0.0.1:27017/ledgerflow" --report migration_report.json
-
-# Or import from mongoexport JSON files
-python manage.py migrate_from_mongo --json-dir ./mongo_backup --report migration_report.json
-```
-
-Legacy MongoDB bcrypt password hashes (`$2a$` / `$2b$` / `$2y$`) are verified via `config.hashers.MongoBCryptPasswordHasher` and automatically upgraded to Django's PBKDF2 hasher on first login.
-
-### Rollback Plan
-
-The original Node.js/Express backend remains intact in `server/`. To roll back:
-1. Stop the Django server.
-2. Start the Express server (`npm start` from repo root or `node server/server.js`).
-3. If deployed, point `VITE_API_URL` back to the Express deployment.
-
-## 🌐 Deployment
+## 🌐 Deployment (Vercel + Railway + Railway MySQL)
 
 | Component | Platform | Notes |
 |---|---|---|
-| Frontend | Vercel | Keep existing deployment; update `VITE_API_URL` once Django passes smoke tests |
-| Backend | Render / Railway / VPS | Root directory: `backend/`, build: `backend/build.sh`, start: `backend/Procfile` (`gunicorn`) |
-| Database | Managed MySQL 8 | Configure `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT` (and `DB_SSL_CA` if required) |
+| Frontend | Vercel | Set `VITE_API_URL` to your deployed Railway Django service URL |
+| Backend | Railway | Root directory: `backend/` (uses `railway.json`, `nixpacks.toml`, `gunicorn.conf.py`, `Procfile`) |
+| Database | Railway MySQL 8 | Auto-injects `MYSQL_URL` and `MYSQLHOST`/`MYSQLPORT`/`MYSQLUSER`/`MYSQLPASSWORD`/`MYSQLDATABASE` (all supported automatically by `config/settings.py`) |
 
-### Production Environment Variables (`backend/`)
-
-- `DJANGO_SECRET_KEY`, `DJANGO_DEBUG=False`, `DJANGO_ALLOWED_HOSTS`
-- `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT` (or `DATABASE_URL`)
-- `ALLOWED_ORIGINS` (include your Vercel origin)
-- `SECURE_SSL_REDIRECT=True`, `SESSION_COOKIE_SECURE=True`, `CSRF_COOKIE_SECURE=True`
-- On Linux hosts, install `default-libmysqlclient-dev` and `pkg-config` to compile `mysqlclient`.
+### Railway Setup Checklist
+1. Create a **MySQL** service in your Railway project.
+2. Add a new service from this repo with **Root Directory** set to `backend`.
+3. Reference the MySQL variables (`MYSQL_URL` or `MYSQL*`) and set:
+   - `DJANGO_SECRET_KEY` (strong random secret)
+   - `DJANGO_DEBUG=False`
+   - `ALLOWED_ORIGINS=https://ledger-flow-six.vercel.app` (plus any preview origins)
+   - `DJANGO_ALLOWED_HOSTS=<your-service>.up.railway.app` (`RAILWAY_PUBLIC_DOMAIN` is also added automatically)
+   - `USE_SQLITE_FALLBACK=False`
+4. Railway runs `python manage.py collectstatic --noinput && python manage.py migrate --noinput && gunicorn -c gunicorn.conf.py config.wsgi:application` and probes `/api/health`.
+5. Update `VITE_API_URL` in Vercel to point to the Railway service URL and redeploy the frontend.
 
 ## 🔒 Security
 
-- Passwords hashed with Django PBKDF2 (and seamless upgrade from legacy bcrypt hashes).
+- Passwords hashed with Django PBKDF2.
 - JWT access tokens + rotating, blacklisted refresh tokens via SimpleJWT.
 - Strict per-user data isolation on every queryset and foreign-key reference (`party`/`person`).
 - Atomic database transactions and `select_for_update()` locking on vault balance mutations.
 - All secrets stored in environment variables; `.env` files are excluded via `.gitignore`.
-- Explicit CORS allowlist and HTTPS security flags for production.
+- Explicit CORS allowlist, CSRF trusted origins, and HTTPS security headers for production.
 
 ## 👨‍💻 Author
 
