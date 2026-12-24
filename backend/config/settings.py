@@ -36,10 +36,14 @@ if not SECRET_KEY:
     )
 
 ALLOWED_HOSTS = list(env("DJANGO_ALLOWED_HOSTS"))
+
 for railway_host_key in ("RAILWAY_PUBLIC_DOMAIN", "RAILWAY_PRIVATE_DOMAIN"):
     railway_host = env(railway_host_key, default="").strip()
     if railway_host and railway_host not in ALLOWED_HOSTS:
         ALLOWED_HOSTS.append(railway_host)
+
+if "healthcheck.railway.app" not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append("healthcheck.railway.app")
 
 # Application definition
 INSTALLED_APPS = [
